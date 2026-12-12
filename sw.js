@@ -1,7 +1,7 @@
 'use strict';
 const base=self.registration.scope;
 const prefix='my-music-shell:'+base+'|';
-const version=prefix+'4';
+const version=prefix+'5';
 const urls=['index.html','app.js','style.css','manifest.webmanifest','icon-192.png','icon-512.png'].map(file=>new URL(file,base).href);
 self.addEventListener('install',event=>event.waitUntil((async()=>{
   const cache=await caches.open(version);

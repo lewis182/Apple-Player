@@ -73,12 +73,36 @@ function cover(key, fallback) {
   return img;
 }
 function go(id) {view=id; render(); $('content').scrollTop=0;}
-let cancelDrag;
-function attachGrip(row, playlistId, songId) {
+let cancelDrag, openTrack;
+function closeTrack() {
+  if (openTrack) openTrack.classList.remove('show-delete');
+  openTrack=null;
+}
+document.addEventListener('pointerdown',e=>{
+  if(openTrack && !openTrack.contains(e.target)) closeTrack();
+},true);
+function attachTrackActions(row, playlistId, songId, canReorder) {
+  const remove=button('Delete',async()=>{
+    await write(['lists'],s=>modify(s,'lists',playlistId,p=>{
+      p.tracks=p.tracks.filter(id=>id!==songId);
+    }));
+    if(current===songId && origin===playlistId) {
+      serial++;
+      audio.pause();
+      audio.removeAttribute('src');
+      audio.load();
+      URL.revokeObjectURL(audioURL);
+      audioURL=null; current=''; origin='';
+    }
+    await reload();
+    notify('Song removed from playlist.');
+  },'delete-track');
+  remove.setAttribute('aria-label','Remove '+songs.get(songId).name+' from playlist');
   const grip=element('span','≡','grip');
   grip.setAttribute('aria-hidden','true');
   grip.title='Drag to reorder';
-  row.append(grip);
+  if(canReorder) row.append(grip);
+  row.append(remove);
   function startDrag(startY) {
     let releaseInput=()=>{};
     const rows=Array.from(row.parentNode.children);
@@ -152,12 +176,13 @@ function attachGrip(row, playlistId, songId) {
       if(grip.hasPointerCapture(pointer)) grip.releasePointerCapture(pointer);
     });
   };
-  let holdTimer, finger, drag, x, y;
+  let holdTimer, finger, drag, x, y, swiping=false;
   function resetTouch() {
     clearTimeout(holdTimer);
-    drag=null; finger=undefined;
+    drag=null; finger=undefined; swiping=false;
   }
   row.addEventListener('touchstart',e=>{
+    if(remove.contains(e.target)) return;
     if(e.touches.length!==1 || cancelDrag) {
       if(drag) drag.clean(); resetTouch(); return;
     }
@@ -168,25 +193,42 @@ function attachGrip(row, playlistId, songId) {
       drag=startDrag(y); drag.onRelease(resetTouch); drag.move(y,true);
     }
     if(grip.contains(e.target)) {e.preventDefault();lift();}
-    else holdTimer=setTimeout(lift,400);
+    else if(canReorder && openTrack!==row) holdTimer=setTimeout(lift,400);
   },{passive:false});
   row.addEventListener('touchmove',e=>{
     const touch=Array.from(e.changedTouches).find(t=>t.identifier===finger);
     if(!touch) return;
     if(drag && e.cancelable){e.preventDefault();drag.move(touch.clientY);}
     else if(drag) drag.clean();
-    else if(Math.hypot(touch.clientX-x,touch.clientY-y)>8) resetTouch();
+    else {
+      const dx=touch.clientX-x, dy=touch.clientY-y;
+      if(!swiping && Math.max(Math.abs(dx),Math.abs(dy))<=8) return;
+      clearTimeout(holdTimer);
+      if(!e.cancelable || (!swiping && Math.abs(dx)<=Math.abs(dy))) return resetTouch();
+      swiping=true;
+      e.preventDefault();
+    }
   },{passive:false});
   row.addEventListener('touchend',e=>{
     const touch=Array.from(e.changedTouches).find(t=>t.identifier===finger);
     if(!touch) return;
     if(drag) {e.preventDefault();drag.drop(touch.clientY);}
+    else if(swiping) {
+      e.preventDefault();
+      const dx=touch.clientX-x;
+      if(dx < -32) {
+        closeTrack();
+        openTrack=row;
+        row.classList.add('show-delete');
+      } else if(dx > 32) closeTrack();
+    } else if(openTrack===row) {e.preventDefault();closeTrack();}
     resetTouch();
   },{passive:false});
   row.addEventListener('touchcancel',()=>{if(drag) drag.clean();resetTouch();});
   row.oncontextmenu=e=>e.preventDefault();
 }
 function render() {
+  closeTrack();
   if(cancelDrag) cancelDrag();
   const nav = $('nav'), content = $('content');
   const scrollPosition=content.scrollTop;
@@ -221,11 +263,11 @@ function render() {
       const active = current===id && origin===view;
       const row=button('',()=>start(id,view),'track'+(active?' active':''));
       row.append(element('span',String(i+1)),element('span',active?'▮▥':'','bars'),element('span',s.name,'name'),element('span',time(s.duration),'time'));
-      if(list && ids.length>1) {
+      if(list) {
         const wrapper=element('div',undefined,'playlist-track');
         wrapper.dataset.song=id;
         wrapper.append(row);
-        attachGrip(wrapper,list.id,id);
+        attachTrackActions(wrapper,list.id,id,ids.length>1);
         tracks.append(wrapper);
       } else tracks.append(row);
     });
