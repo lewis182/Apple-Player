@@ -1,7 +1,10 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const audio = $('audio');
-const uid = () => crypto.randomUUID();
+function uid() {
+  if (typeof crypto.randomUUID==='function') return crypto.randomUUID();
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)),byte=>byte.toString(16).padStart(2,'0')).join('');
+}
 const initial = {id:'rehearsal', name:'Rehearsal', tracks:[]};
 let db, songs = new Map(), lists = new Map(), view = 'rehearsal', current = '', origin = '', serial = 0;
 let audioURL, artTarget, importTarget, noticeTimer, offline = 'Checking offline readiness…';
@@ -53,7 +56,7 @@ function modify(store,table,id,fn) {
   const request = target.get(id);
   request.onsuccess = () => { if (request.result) {fn(request.result); target.put(request.result);} };
 }
-const queue = id => id === 'all' ? [...songs.values()].sort((a,b)=>a.name.localeCompare(b.name)).map(s=>s.id) : lists.get(id)?.tracks || [];
+const queue = id => id === 'all' ? [...songs.values()].sort((a,b)=>a.name.localeCompare(b.name)).map(s=>s.id) : (lists.get(id) || {}).tracks || [];
 const time = n => Number.isFinite(n) && n >= 0 ? Math.floor(n/60)+':'+String(Math.floor(n%60)).padStart(2,'0') : '–:––';
 function cover(key, fallback) {
   const img = element('img');
@@ -95,7 +98,7 @@ function attachGrip(row, playlistId, songId) {
       if(marker) marker.classList.remove('insert-before','insert-after');
       marker=target;
       marker.classList.add(next?'insert-before':'insert-after');
-      before=next?.dataset.song;
+      before=next && next.dataset.song;
     }
     function tick() {
       const bounds=row.parentNode.getBoundingClientRect(), edge=72;
@@ -115,7 +118,7 @@ function attachGrip(row, playlistId, songId) {
     function clean() {
       cancelAnimationFrame(frame);
       releaseInput();
-      marker?.classList.remove('insert-before','insert-after');
+      if(marker) marker.classList.remove('insert-before','insert-after');
       row.classList.remove('lifted');
       row.style.top='';
       cancelDrag=null;
@@ -125,7 +128,7 @@ function attachGrip(row, playlistId, songId) {
       y=clientY;
       if(dragging) position();
       clean();
-      if(!dragging || before===row.nextElementSibling?.dataset.song) return;
+      if(!dragging || before===(row.nextElementSibling && row.nextElementSibling.dataset.song || undefined)) return;
       await write(['lists'],s=>modify(s,'lists',playlistId,p=>{
         if(!p.tracks.includes(songId) || (before && !p.tracks.includes(before))) return;
         p.tracks=p.tracks.filter(id=>id!==songId);
@@ -155,7 +158,7 @@ function attachGrip(row, playlistId, songId) {
   }
   row.addEventListener('touchstart',e=>{
     if(e.touches.length!==1 || cancelDrag) {
-      drag?.clean(); resetTouch(); return;
+      if(drag) drag.clean(); resetTouch(); return;
     }
     const touch=e.changedTouches[0];
     finger=touch.identifier; x=touch.clientX; y=touch.clientY;
@@ -179,18 +182,18 @@ function attachGrip(row, playlistId, songId) {
     if(drag) {e.preventDefault();drag.drop(touch.clientY);}
     resetTouch();
   },{passive:false});
-  row.addEventListener('touchcancel',()=>{drag?.clean();resetTouch();});
+  row.addEventListener('touchcancel',()=>{if(drag) drag.clean();resetTouch();});
   row.oncontextmenu=e=>e.preventDefault();
 }
 function render() {
-  cancelDrag?.();
+  if(cancelDrag) cancelDrag();
   const nav = $('nav'), content = $('content');
-  nav.replaceChildren();
+  nav.textContent='';
   const link = (name,id) => nav.append(button(name,()=>go(id),view===id?'selected':''));
   link('♫　 All Songs','all'); link('▱　 Playlists','lists'); nav.append(element('hr'));
   for (const p of lists.values()) link('☷　 '+p.name,p.id);
   nav.append(button('＋　New Playlist',newPlaylist,'accent'));
-  content.replaceChildren();
+  content.textContent='';
   const catalogue = view === 'lists', list = lists.get(view);
   $('back').style.visibility = catalogue?'hidden':'';
   if (catalogue) {
@@ -204,8 +207,8 @@ function render() {
   } else {
     const hero=element('div',undefined,'hero'), info=element('div');
     const here = origin === view && current;
-    hero.append(cover(here || null,list?.id),info);
-    info.append(element('h2',list?.name || 'All Songs'),button('＋ Add Songs',addMenu,'primary'));
+    hero.append(cover(here || null,list && list.id),info);
+    info.append(element('h2',list && list.name || 'All Songs'),button('＋ Add Songs',addMenu,'primary'));
     content.append(hero);
     const ids=queue(view);
     if (!ids.length) content.append(element('p','Add MP3 or M4A songs from Files to get started.','empty'));
@@ -226,16 +229,33 @@ function render() {
     });
   }
   $('player').hidden = catalogue && !current;
-  $('playing').textContent = current && origin!==view ? 'Now playing · '+songs.get(current)?.name : '';
+  $('playing').textContent = current && origin!==view ? 'Now playing · '+(songs.get(current) || {}).name : '';
   $('play').disabled = !current && !queue(view).length;
   $('prev').disabled = $('next').disabled = !current && !queue(view).length;
   updatePlayer();
 }
 function modal(title,...nodes) {
-  $('heading').textContent=title; $('body').replaceChildren(...nodes);
-  if (!$('dialog').open) $('dialog').showModal();
+  const dialog=$('dialog');
+  $('heading').textContent=title; $('body').textContent=''; $('body').append(...nodes);
+  if (dialog.hasAttribute('open')) return;
+  if (typeof dialog.showModal==='function') dialog.showModal();
+  else {
+    dialog.setAttribute('open','');
+    dialog.setAttribute('role','dialog');
+    dialog.setAttribute('aria-modal','true');
+    dialog.setAttribute('aria-labelledby','heading');
+    document.body.classList.add('dialog-open');
+    $('close').focus();
+  }
 }
-const close = () => $('dialog').close();
+function closeDialog() {
+  const dialog=$('dialog');
+  if(typeof dialog.close==='function' && !document.body.classList.contains('dialog-open')) dialog.close();
+  else {
+    dialog.removeAttribute('open');
+    document.body.classList.remove('dialog-open');
+  }
+}
 const action = (label,fn) => button(label,fn,'action');
 function newPlaylist() {
   const input=element('input'); input.className='field'; input.placeholder='Playlist name'; input.setAttribute('aria-label','Playlist name'); input.maxLength=100; input.required=true;
@@ -243,14 +263,14 @@ function newPlaylist() {
   form.append(input,submit); form.onsubmit=guard(async e=>{
     e.preventDefault(); const name=input.value.trim(); if (!name) {input.focus();return;}
     submit.disabled=true;
-    try {const id=uid(); await write(['lists'],s=>s('lists').add({id,name,tracks:[]})); close(); view=id; await reload();}
+    try {const id=uid(); await write(['lists'],s=>s('lists').add({id,name,tracks:[]})); closeDialog(); view=id; await reload();}
     finally {submit.disabled=false;}
   });
   modal('New Playlist',form); input.focus();
 }
 function addMenu() {
   importTarget=view;
-  const choices=[action('Choose from Files…',()=>{close();$('files').click();})];
+  const choices=[action('Choose from Files…',()=>{closeDialog();$('files').click();})];
   if (view!=='all' && songs.size) choices.push(action('Choose from All Songs…',()=>fromLibrary(view)));
   modal('Add Songs',...choices);
 }
@@ -264,10 +284,10 @@ function fromLibrary(id) {
   }
   modal('Choose songs',options,button('Add to Playlist',async()=>{
     await write(['lists'],s=>modify(s,'lists',id,p=>p.tracks=[...new Set([...p.tracks,...selected])]));
-    close(); await reload();
+    closeDialog(); await reload();
   },'primary'));
 }
-function chooseArt(id) {artTarget=id; close(); $('jpeg').click();}
+function chooseArt(id) {artTarget=id; closeDialog(); $('jpeg').click();}
 $('jpeg').onchange=guard(async()=>{
   const file=$('jpeg').files[0], id=artTarget; $('jpeg').value='';
   if (!file) return;
@@ -386,24 +406,24 @@ async function syncWake() {
 $('awake').onchange=()=>{localStorage.setItem('myMusicAwake',String($('awake').checked));syncWake();};
 for(const event of ['play','pause','ended']) audio.addEventListener(event,()=>{updatePlayer();syncWake();});
 document.addEventListener('visibilitychange',syncWake);
-$('back').onclick=()=>go('lists'); $('more').onclick=options; $('close').onclick=close;
+$('back').onclick=()=>go('lists'); $('more').onclick=options; $('close').onclick=closeDialog;
 async function checkOffline() {
   try {
     let registration=await navigator.serviceWorker.getRegistration(new URL('./',location.href));
-    if(registration?.scope!==new URL('./',location.href).href || !registration.active) registration=await navigator.serviceWorker.register('./sw.js');
+    if(!registration || registration.scope!==new URL('./',location.href).href || !registration.active) registration=await navigator.serviceWorker.register('./sw.js');
     if(!registration.active) {
       const worker=registration.installing || registration.waiting;
       await new Promise((resolve,reject)=>{
         const timer=setTimeout(()=>finish(false),15000);
         const finish=success=>{
-          clearTimeout(timer); worker?.removeEventListener('statechange',changed);
+          clearTimeout(timer); if(worker) worker.removeEventListener('statechange',changed);
           if(success) resolve(); else reject(new Error('Offline installation failed.'));
         };
         const changed=()=>{
-          if(registration.active || worker?.state==='activated') finish(true);
+          if(registration.active || (worker && worker.state==='activated')) finish(true);
           else if(!worker || worker.state==='redundant') finish(false);
         };
-        worker?.addEventListener('statechange',changed); changed();
+        if(worker) worker.addEventListener('statechange',changed); changed();
       });
     }
     const channel=new MessageChannel();
