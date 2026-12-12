@@ -72,7 +72,7 @@ function cover(key, fallback) {
   })().catch(()=>{});
   return img;
 }
-function go(id) {view=id; render(); window.scrollTo(0,0);}
+function go(id) {view=id; render(); $('content').scrollTop=0;}
 let cancelDrag;
 function attachGrip(row, playlistId, songId) {
   const grip=element('span','≡','grip');
@@ -101,9 +101,10 @@ function attachGrip(row, playlistId, songId) {
       before=next && next.dataset.song;
     }
     function tick() {
-      const bounds=row.parentNode.getBoundingClientRect(), edge=72;
-      if(y<edge && bounds.top<0) window.scrollBy(0,-Math.min(16,Math.ceil((edge-y)/4)));
-      if(y>innerHeight-edge && bounds.bottom>innerHeight) window.scrollBy(0,Math.min(16,Math.ceil((y-innerHeight+edge)/4)));
+      const pane=$('content'), bounds=pane.getBoundingClientRect();
+      const edge=Math.min(64,bounds.height/4);
+      if(y<bounds.top+edge) pane.scrollTop-=Math.min(16,Math.ceil((bounds.top+edge-y)/4));
+      if(y>bounds.bottom-edge) pane.scrollTop+=Math.min(16,Math.ceil((y-bounds.bottom+edge)/4));
       position();
       frame=requestAnimationFrame(tick);
     }
@@ -188,6 +189,7 @@ function attachGrip(row, playlistId, songId) {
 function render() {
   if(cancelDrag) cancelDrag();
   const nav = $('nav'), content = $('content');
+  const scrollPosition=content.scrollTop;
   nav.textContent='';
   const link = (name,id) => nav.append(button(name,()=>go(id),view===id?'selected':''));
   link('♫　 All Songs','all'); link('▱　 Playlists','lists'); nav.append(element('hr'));
@@ -233,6 +235,7 @@ function render() {
   $('play').disabled = !current && !queue(view).length;
   $('prev').disabled = $('next').disabled = !current && !queue(view).length;
   updatePlayer();
+  content.scrollTop=scrollPosition;
 }
 function modal(title,...nodes) {
   const dialog=$('dialog');

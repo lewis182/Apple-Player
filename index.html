@@ -11,14 +11,15 @@
 <aside><h1>My Music</h1><nav aria-label="Music library" id="nav"></nav></aside>
 <main>
 <header><button id="back">‹ &nbsp;Playlists</button><button id="more" aria-label="Playlist and library options">•••</button></header>
-<section id="content"></section>
-<footer hidden id="player">
+<section hidden id="player" aria-label="Playback controls">
 <div id="playing"></div>
 <input id="seek" type="range" min="0" max="1" step="any" value="0" aria-label="Playback position">
 <div class="times"><span id="elapsed">0:00</span><span id="length">–:––</span></div>
 <div class="transport"><button id="prev" aria-label="Previous track">◀◀</button><button id="play" aria-label="Play">▶</button><button id="next" aria-label="Next track">▶▶</button></div>
 <label class="awake">Keep screen awake<input type="checkbox" role="switch" id="awake"></label><small id="wakeStatus"></small>
-</footer></main>
+</section>
+<section id="content" aria-label="Music collection"></section>
+</main>
 <dialog id="dialog"><div class="dialog-head"><h2 id="heading"></h2><button id="close" aria-label="Close">×</button></div><div id="body"></div></dialog>
 <input hidden type="file" multiple id="files" accept=".mp3,.m4a,audio/mpeg,audio/mp4,audio/x-m4a"><input hidden type="file" id="jpeg" accept=".jpg,.jpeg,image/jpeg">
 <div role="status" id="notice"></div><audio id="audio" preload="metadata"></audio>
